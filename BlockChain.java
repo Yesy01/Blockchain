@@ -8,7 +8,7 @@ public class BlockChain {
         final Block block;
         final Node parent;
         final int height;
-        final UTXOPool utxoPool;
+        final UTXOPool utxoPool;  // post-state after applying this block's txs + coinbase
         final long arrival;
 
         Node(Block block, Node parent, int height, UTXOPool utxoPool, long arrival) {
@@ -49,10 +49,9 @@ public class BlockChain {
         return new UTXOPool(maxNode.utxoPool);
     }
 
+    // CHANGE #1: return the single global mempool (not a copy)
     public TransactionPool getTransactionPool() {
-        TransactionPool copy = new TransactionPool();
-        for (Transaction tx : txPool.getTransactions()) copy.addTransaction(tx);
-        return copy;
+        return txPool;
     }
 
     public void addTransaction(Transaction tx) {
@@ -72,23 +71,30 @@ public class BlockChain {
         int maxHeight = maxNode.height;
         if (newHeight <= maxHeight - CUT_OFF_AGE) return false;
 
-        UTXOPool parentPoolCopy = new UTXOPool(parent.utxoPool);
-        TxHandler handler = new TxHandler(parentPoolCopy);
+        // Start from the parent's POST-STATE
+        UTXOPool base = new UTXOPool(parent.utxoPool);
+        TxHandler handler = new TxHandler(base);
+
         Transaction[] txs = block.getTransactions().toArray(new Transaction[0]);
         Transaction[] accepted = handler.handleTxs(txs);
-        if (accepted.length != txs.length) return false;
+        if (accepted.length != txs.length) return false; // require full-set validity
 
-        addCoinbaseToPool(block, parentPoolCopy);
+        // CHANGE #2: use the UPDATED pool from TxHandler (not the original copy)
+        UTXOPool updated = handler.getUTXOPool();
 
-        Node child = new Node(block, parent, newHeight, parentPoolCopy, arrivalCounter++);
+        // Add THIS block's coinbase AFTER validating the tx set
+        addCoinbaseToPool(block, updated);
+
+        Node child = new Node(block, parent, newHeight, updated, arrivalCounter++);
         index.put(new ByteArrayWrapper(block.getHash()), child);
 
-        if (newHeight > maxNode.height || 
+        if (newHeight > maxNode.height ||
            (newHeight == maxNode.height && child.arrival < maxNode.arrival)) {
             maxNode = child;
             pruneBelow(maxNode.height - CUT_OFF_AGE);
         }
 
+        // Remove included txs from the global mempool
         for (Transaction t : txs) {
             txPool.removeTransaction(t.getHash());
         }
