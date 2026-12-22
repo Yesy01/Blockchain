@@ -1,6 +1,8 @@
 # BlockChain & TxHandler (UTXO-based)
 
-This repo contains a minimal, spec-aligned implementation of a memory‑bounded **BlockChain** with fork handling and a **TxHandler** that validates and applies transactions in the **UTXO** model. Two self-contained tests are included.
+I built a Java node for [Bitcoin and Cryptocurrency Technologies, Assignment 3](Assignment3.pdf). It validates transactions against unspent transaction outputs (UTXOs), handles competing branches and selects a chain tip for mining.
+
+I implemented `BlockChain.java` and reused my transaction handler from Assignment 1. The two `Test*.java` programs are local checks. The course supplied the supporting data structures and block processing code.
 
 ## Files
 
@@ -9,6 +11,7 @@ BlockChain.java      # Chain with forks, cutoff window, UTXO snapshots per node,
 TxHandler.java       # UTXO rules + greedy accept loop; exposes getUTXOPool()
 TestBlockChain.java  # Local test: spend coinbase, tie-break at same height, cutoff rejection
 TestTxHandler.java   # Local test: valid spend, double-spend rejection, negative output rejection
+BlockHandler.java    # Provided by course (block processing and creation)
 Block.java           # Provided by course (hash-linked block; coinbase to miner)
 Transaction.java     # Provided by course (inputs, outputs, signatures)
 UTXO.java / UTXOPool.java / TransactionPool.java / ByteArrayWrapper.java # Provided
@@ -18,21 +21,20 @@ Crypto.java          # Provided; exposes verifySignature(pub, msg, sig)
 
 ## Build & Run
 
-### Default package
+From the repository root, use a JDK (tested with JDK 21). Compile into a separate directory so the tests use the newly built classes.
 
 ```bash
-javac *.java
-java TestTxHandler
-java TestBlockChain
-
+mkdir -p build
+javac -d build *.java
+java -cp build TestTxHandler
+java -cp build TestBlockChain
 ```
 
-```
 Expected output
-```
+
+```text
 [PASS] TestTxHandler completed.
 [PASS] TestBlockChain completed.
-```
 ```
 
 ## Algorithm Summary
@@ -55,12 +57,12 @@ Rules enforced when adding a block:
 - **Coinbase**: coinbase outputs are added to the child’s UTXO set (spendable in the next block).
 - **Genesis uniqueness**: only the constructor accepts a null‑parent (genesis).
 - **Tie-break**: if multiple tips share max height, the **oldest** is the max (tracked via `arrival` counter).
-- **Pruning**: after updating max, drop stored nodes with `height < maxHeight - CUT_OFF_AGE` to bound memory.
+- **Pruning**: after updating max, remove entries with `height < maxHeight - CUT_OFF_AGE` from the lookup index. Parent references can still retain older nodes in memory.
 
 APIs:
 - `getMaxHeightBlock()` → current best tip.
 - `getMaxHeightUTXOPool()` → defensive copy of UTXOs at the best tip (for mining/extension).
-- `getTransactionPool()` → pending transactions (defensive copy).
+- `getTransactionPool()` → shared pool of pending transactions.
 - `addTransaction(tx)` → add to global pool.
 - `addBlock(block)` → validate + extend if allowed; remove included txs from global pool.
 
